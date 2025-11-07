@@ -28,7 +28,6 @@ import { Price } from '@/vibes/soul/primitives/price-label';
 import { ProductCard } from '@/vibes/soul/primitives/product-card';
 import { Link } from '~/components/link';
 import { usePathname, useRouter } from '~/i18n/routing';
-import { useSearch } from '~/lib/search';
 
 interface Link {
   label: string;
@@ -290,31 +289,27 @@ export const Navigation = forwardRef(function Navigation<S extends SearchResult>
   ref: Ref<HTMLDivElement>,
 ) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const { isSearchOpen, setIsSearchOpen } = useSearch();
 
   const pathname = usePathname();
 
   useEffect(() => {
     setIsMobileMenuOpen(false);
-    setIsSearchOpen(false);
-  }, [pathname, setIsSearchOpen]);
+  }, [pathname]);
 
   useEffect(() => {
     function handleScroll() {
-      setIsSearchOpen(false);
       setIsMobileMenuOpen(false);
     }
 
     window.addEventListener('scroll', handleScroll);
 
     return () => window.removeEventListener('scroll', handleScroll);
-  }, [setIsSearchOpen]);
+  }, []);
 
   return (
     <NavigationMenu.Root
       className={clsx('relative mx-auto w-full max-w-screen-2xl @container', className)}
       delayDuration={0}
-      onValueChange={() => setIsSearchOpen(false)}
       ref={ref}
     >
       <div
@@ -539,35 +534,7 @@ export const Navigation = forwardRef(function Navigation<S extends SearchResult>
             linksPosition === 'center' ? 'flex-1' : 'flex-1 @4xl:flex-none',
           )}
         >
-          {searchAction ? (
-            <Popover.Root onOpenChange={setIsSearchOpen} open={isSearchOpen}>
-              <Popover.Anchor className="absolute left-0 right-0 top-full" />
-              <Popover.Trigger asChild>
-                <button
-                  aria-label={openSearchPopupLabel}
-                  className={navButtonClassName}
-                  onPointerEnter={(e) => e.preventDefault()}
-                  onPointerLeave={(e) => e.preventDefault()}
-                  onPointerMove={(e) => e.preventDefault()}
-                >
-                  <Search size={20} strokeWidth={1} />
-                </button>
-              </Popover.Trigger>
-              <Popover.Portal>
-                <Popover.Content className="max-h-[calc(var(--radix-popover-content-available-height)-16px)] w-[var(--radix-popper-anchor-width)] py-2 @container data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95">
-                  <div className="flex max-h-[inherit] flex-col rounded-2xl bg-[var(--nav-search-background,hsl(var(--background)))] shadow-xl ring-1 ring-[var(--nav-search-border,hsl(var(--foreground)/5%))] transition-all duration-200 ease-in-out @4xl:inset-x-0">
-                    <SearchForm
-                      searchAction={searchAction}
-                      searchHref={searchHref}
-                      searchInputPlaceholder={searchInputPlaceholder}
-                      searchParamName={searchParamName}
-                      searchSubmitLabel={searchSubmitLabel}
-                    />
-                  </div>
-                </Popover.Content>
-              </Popover.Portal>
-            </Popover.Root>
-          ) : (
+          {!searchAction && (
             <Link aria-label={searchLabel} className={navButtonClassName} href={searchHref}>
               <Search size={20} strokeWidth={1} />
             </Link>
@@ -626,6 +593,21 @@ export const Navigation = forwardRef(function Navigation<S extends SearchResult>
         </div>
       </div>
 
+      {/* Search Form - Always visible below navigation */}
+      {searchAction && (
+        <div className="w-full border-t border-b border-[var(--nav-search-border,hsl(var(--foreground)/5%))] bg-[var(--nav-search-background,hsl(var(--background)))] @container">
+          <div className="mx-auto max-w-screen-2xl">
+            <SearchForm
+              searchAction={searchAction}
+              searchHref={searchHref}
+              searchInputPlaceholder={searchInputPlaceholder}
+              searchParamName={searchParamName}
+              searchSubmitLabel={searchSubmitLabel}
+            />
+          </div>
+        </div>
+      )}
+
       <div className="perspective-[2000px] absolute left-0 right-0 top-full z-50 flex w-full justify-center">
         <NavigationMenu.Viewport className="relative mt-2 w-full data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95" />
       </div>
@@ -649,6 +631,7 @@ function SearchForm<S extends SearchResult>({
   searchSubmitLabel?: string;
 }) {
   const [query, setQuery] = useState('');
+  const [showResults, setShowResults] = useState(false);
   const [isSearching, startSearching] = useTransition();
   const [{ searchResults, lastResult, emptyStateTitle, emptyStateSubtitle }, formAction] =
     useActionState(searchAction, {
@@ -684,25 +667,64 @@ function SearchForm<S extends SearchResult>({
     setIsSubmitting(true);
   }, []);
 
+  const handleInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = e.currentTarget.value;
+    setQuery(value);
+    setShowResults(value.length > 0);
+    debouncedOnChange(value);
+  }, [debouncedOnChange]);
+
+  const handleInputFocus = useCallback(() => {
+    if (query.length > 0) {
+      setShowResults(true);
+    }
+  }, [query]);
+
+  const handleInputBlur = useCallback((e: React.FocusEvent) => {
+    // Delay hiding results to allow clicking on links
+    setTimeout(() => {
+      // Check if the new focused element is within the search results
+      if (!e.relatedTarget || !e.currentTarget.closest('.search-container')?.contains(e.relatedTarget as Node)) {
+        setShowResults(false);
+      }
+    }, 150);
+  }, []);
+
+  const handleResultClick = useCallback(() => {
+    setShowResults(false);
+    setQuery('');
+  }, []);
+
+  // Handle keyboard events
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowResults(false);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   return (
-    <>
+    <div className="w-full search-container">
       <form
         action={searchHref}
-        className="flex items-center gap-3 px-3 py-3 @4xl:px-5 @4xl:py-4"
+        className="flex items-center gap-3 px-3 py-3 @4xl:px-6 @4xl:py-4"
         onSubmit={handleSubmit}
       >
         <SearchIcon
-          className="hidden shrink-0 text-[var(--nav-search-icon,hsl(var(--contrast-500)))] @xl:block"
+          className="shrink-0 text-[var(--nav-search-icon,hsl(var(--contrast-500)))]"
           size={20}
           strokeWidth={1}
         />
         <input
-          className="grow bg-transparent pl-2 text-lg font-medium outline-0 focus-visible:outline-none @xl:pl-0"
+          className="grow bg-transparent text-lg font-medium outline-0 placeholder:text-[var(--nav-search-icon,hsl(var(--contrast-500)))] focus-visible:outline-none"
           name={searchParamName}
-          onChange={(e) => {
-            setQuery(e.currentTarget.value);
-            debouncedOnChange(e.currentTarget.value);
-          }}
+          onChange={handleInputChange}
+          onFocus={handleInputFocus}
+          onBlur={handleInputBlur}
           placeholder={searchInputPlaceholder}
           type="text"
           value={query}
@@ -710,16 +732,19 @@ function SearchForm<S extends SearchResult>({
         <SubmitButton loading={isPending} submitLabel={searchSubmitLabel} />
       </form>
 
-      <SearchResults
-        emptySearchSubtitle={emptyStateSubtitle}
-        emptySearchTitle={emptyStateTitle}
-        errors={form.errors}
-        query={query}
-        searchParamName={searchParamName}
-        searchResults={searchResults}
-        stale={isPending}
-      />
-    </>
+      {query && showResults && (
+        <SearchResults
+          emptySearchSubtitle={emptyStateSubtitle}
+          emptySearchTitle={emptyStateTitle}
+          errors={form.errors}
+          query={query}
+          searchParamName={searchParamName}
+          searchResults={searchResults}
+          stale={isPending}
+          onResultClick={handleResultClick}
+        />
+      )}
+    </div>
   );
 }
 
@@ -746,6 +771,7 @@ function SearchResults({
   emptySearchTitle = `No results were found for '${query}'`,
   emptySearchSubtitle = 'Please try another search.',
   errors,
+  onResultClick,
 }: {
   query: string;
   searchParamName: string;
@@ -754,6 +780,7 @@ function SearchResults({
   searchResults: SearchResult[] | null;
   stale: boolean;
   errors?: string[];
+  onResultClick?: () => void;
 }) {
   if (query === '') return null;
 
@@ -789,7 +816,7 @@ function SearchResults({
   return (
     <div
       className={clsx(
-        'flex flex-1 flex-col overflow-y-auto border-t border-[var(--nav-search-divider,hsl(var(--contrast-100)))] @2xl:flex-row',
+        'flex flex-1 flex-col border-t border-[var(--nav-search-divider,hsl(var(--contrast-100)))] bg-[var(--nav-search-background,hsl(var(--background)))] shadow-lg @2xl:flex-row',
         stale && 'opacity-50',
       )}
     >
@@ -811,6 +838,7 @@ function SearchResults({
                       <Link
                         className="block rounded-lg bg-[var(--nav-search-result-link-background,transparent)] px-3 py-4 font-[family-name:var(--nav-search-result-link-font-family,var(--font-family-body))] font-semibold text-[var(--nav-search-result-link-text,hsl(var(--contrast-500)))] ring-[var(--nav-focus,hsl(var(--primary)))] transition-colors hover:bg-[var(--nav-search-result-link-background-hover,hsl(var(--contrast-100)))] hover:text-[var(--nav-search-result-link-text-hover,hsl(var(--foreground)))] focus-visible:outline-0 focus-visible:ring-2"
                         href={link.href}
+                        onClick={onResultClick}
                       >
                         {link.label}
                       </Link>
@@ -837,16 +865,18 @@ function SearchResults({
                 >
                   {result.products.map((product) => (
                     <li key={product.id}>
-                      <ProductCard
-                        imageSizes="(min-width: 42rem) 25vw, 50vw"
-                        product={{
-                          id: product.id,
-                          title: product.title,
-                          href: product.href,
-                          price: product.price,
-                          image: product.image,
-                        }}
-                      />
+                      <div onClick={onResultClick}>
+                        <ProductCard
+                          imageSizes="(min-width: 42rem) 25vw, 50vw"
+                          product={{
+                            id: product.id,
+                            title: product.title,
+                            href: product.href,
+                            price: product.price,
+                            image: product.image,
+                          }}
+                        />
+                      </div>
                     </li>
                   ))}
                 </ul>
