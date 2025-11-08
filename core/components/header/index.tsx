@@ -152,7 +152,6 @@ export const Header = async () => {
         links: streamableLinks,
         logo,
         mobileMenuTriggerLabel: t('toggleNavigation'),
-        openSearchPopupLabel: t('Icons.search'),
         logoLabel: t('home'),
         cartCount: streamableCartCount,
         activeLocaleId: locale,

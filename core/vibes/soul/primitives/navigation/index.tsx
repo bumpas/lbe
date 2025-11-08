@@ -114,7 +114,6 @@ interface Props<S extends SearchResult> {
   searchSubmitLabel?: string;
   cartLabel?: string;
   accountLabel?: string;
-  openSearchPopupLabel?: string;
   searchLabel?: string;
   mobileMenuTriggerLabel?: string;
   switchCurrencyLabel?: string;
@@ -281,7 +280,6 @@ export const Navigation = forwardRef(function Navigation<S extends SearchResult>
     searchSubmitLabel,
     cartLabel = 'Cart',
     accountLabel = 'Profile',
-    openSearchPopupLabel = 'Open search popup',
     searchLabel = 'Search',
     mobileMenuTriggerLabel = 'Toggle navigation',
     switchCurrencyLabel,
@@ -595,7 +593,7 @@ export const Navigation = forwardRef(function Navigation<S extends SearchResult>
 
       {/* Search Form - Always visible below navigation */}
       {searchAction && (
-        <div className="w-full border-t border-b border-[var(--nav-search-border,hsl(var(--foreground)/5%))] bg-[var(--nav-search-background,hsl(var(--background)))] @container">
+        <div className="w-full border-b border-t border-[var(--nav-search-border,hsl(var(--foreground)/5%))] bg-[var(--nav-search-background,hsl(var(--background)))] @container">
           <div className="mx-auto max-w-screen-2xl">
             <SearchForm
               searchAction={searchAction}
@@ -667,12 +665,15 @@ function SearchForm<S extends SearchResult>({
     setIsSubmitting(true);
   }, []);
 
-  const handleInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = e.currentTarget.value;
-    setQuery(value);
-    setShowResults(value.length > 0);
-    debouncedOnChange(value);
-  }, [debouncedOnChange]);
+  const handleInputChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const value = e.currentTarget.value;
+      setQuery(value);
+      setShowResults(value.length > 0);
+      debouncedOnChange(value);
+    },
+    [debouncedOnChange],
+  );
 
   const handleInputFocus = useCallback(() => {
     if (query.length > 0) {
@@ -684,7 +685,13 @@ function SearchForm<S extends SearchResult>({
     // Delay hiding results to allow clicking on links
     setTimeout(() => {
       // Check if the new focused element is within the search results
-      if (!e.relatedTarget || !e.currentTarget.closest('.search-container')?.contains(e.relatedTarget as Node)) {
+      const searchContainer = e.currentTarget.closest('.search-container');
+      const relatedTarget = e.relatedTarget;
+      if (
+        !relatedTarget ||
+        !(relatedTarget instanceof Element) ||
+        !searchContainer?.contains(relatedTarget)
+      ) {
         setShowResults(false);
       }
     }, 150);
@@ -708,7 +715,7 @@ function SearchForm<S extends SearchResult>({
   }, []);
 
   return (
-    <div className="w-full search-container">
+    <div className="search-container w-full">
       <form
         action={searchHref}
         className="flex items-center gap-3 px-3 py-3 @4xl:px-6 @4xl:py-4"
@@ -722,9 +729,9 @@ function SearchForm<S extends SearchResult>({
         <input
           className="grow bg-transparent text-lg font-medium outline-0 placeholder:text-[var(--nav-search-icon,hsl(var(--contrast-500)))] focus-visible:outline-none"
           name={searchParamName}
+          onBlur={handleInputBlur}
           onChange={handleInputChange}
           onFocus={handleInputFocus}
-          onBlur={handleInputBlur}
           placeholder={searchInputPlaceholder}
           type="text"
           value={query}
@@ -732,16 +739,16 @@ function SearchForm<S extends SearchResult>({
         <SubmitButton loading={isPending} submitLabel={searchSubmitLabel} />
       </form>
 
-      {query && showResults && (
+      {query.length > 0 && showResults && (
         <SearchResults
           emptySearchSubtitle={emptyStateSubtitle}
           emptySearchTitle={emptyStateTitle}
           errors={form.errors}
+          onResultClick={handleResultClick}
           query={query}
           searchParamName={searchParamName}
           searchResults={searchResults}
           stale={isPending}
-          onResultClick={handleResultClick}
         />
       )}
     </div>
@@ -865,7 +872,16 @@ function SearchResults({
                 >
                   {result.products.map((product) => (
                     <li key={product.id}>
-                      <div onClick={onResultClick}>
+                      <button
+                        className="w-full text-left"
+                        onClick={onResultClick}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            onResultClick?.();
+                          }
+                        }}
+                        type="button"
+                      >
                         <ProductCard
                           imageSizes="(min-width: 42rem) 25vw, 50vw"
                           product={{
@@ -876,7 +892,7 @@ function SearchResults({
                             image: product.image,
                           }}
                         />
-                      </div>
+                      </button>
                     </li>
                   ))}
                 </ul>
